@@ -15,7 +15,7 @@
 #      (drum_crops.py), check both against the reference bit for bit, input
 #      and logits, and require the two to agree byte for byte
 #   7. person-try (tools/try/) for the host and ARMv7, checked to agree on
-#      the same pictures
+#      the same pictures, and its model input against tools/crops.py's
 #   8. SHA256SUMS of everything published
 #
 # Needs Python 3.11 with requirements.txt, gcc, gcc-arm-linux-gnueabihf and
@@ -75,6 +75,20 @@ mapfile -t pics < <(ls "$coco"/val2017/*.jpg | sort | head -20)
 "$out/person-try-x86_64" -m "$out/person.qnet" -p 200 "${pics[@]}" > "$out/try.host.txt"
 qemu-arm-static "$out/person-try-armv7" -m "$out/person.qnet" -p 200 "${pics[@]}" > "$out/try.arm.txt"
 cmp "$out/try.host.txt" "$out/try.arm.txt" || { echo "person-try: ARM and host differ"; exit 1; }
+# And what it hands the model is what tools/crops.py would cut: the same crops
+# from lossless copies of six pictures, shrunk (-p 200), enlarged (-p 60) and
+# whole (-p 0), within one code value of OpenCV's INTER_AREA and crops.py's
+# NV21 on every sample (float rounding order).
+rm -rf "$out/try_png" && mkdir -p "$out/try_png"
+for f in "${pics[@]:0:6}"; do
+	python3 -c "import cv2,sys; cv2.imwrite(sys.argv[2], cv2.imread(sys.argv[1]))" \
+		"$f" "$out/try_png/$(basename "$f" .jpg).png"
+done
+for p in 200 60 0; do
+	rm -rf "$out/try_dump"
+	"$out/person-try-x86_64" -m "$out/person.qnet" -p "$p" -d "$out/try_dump" "$out"/try_png/*.png > /dev/null
+	python3 "$src/tools/try/check_input.py" "$out/try_dump" 1
+done
 
 # The drum model: a classifier, so its whole output is checked, every crop.
 python3 "$src/tools/export_qnet.py" "$src/models/drum/model.onnx" "$out/drum.qnet"

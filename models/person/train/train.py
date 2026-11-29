@@ -318,8 +318,10 @@ def main():
         print("ep %2d/%d  cls %.4f  box %.4f  pos/img %.1f  lr %.2e  %.1f min"
               % (ep + 1, a.epochs, agg["cls"]/agg["n"], agg["box"]/agg["n"],
                  agg["pos"]/(agg["n"]*a.bs), opt.param_groups[0]["lr"], (time.time()-t0)/60), flush=True)
-        torch.save({"model": model.state_dict(), "ep": ep, "wh": [a.w, a.h]}, "%s/last.pt" % a.out)
-    torch.save({"model": model.state_dict(), "wh": [a.w, a.h]}, "%s/final.pt" % a.out)
+        torch.save({"model": model.state_dict(), "ep": ep, "wh": [a.w, a.h],
+                    "stem": a.stem, "fine": a.fine}, "%s/last.pt" % a.out)
+    torch.save({"model": model.state_dict(), "wh": [a.w, a.h], "stem": a.stem, "fine": a.fine},
+               "%s/final.pt" % a.out)
     print("saved %s/final.pt -- export_onnx.py makes it an ONNX" % a.out, flush=True)
 
 if __name__ == "__main__":

@@ -1,5 +1,10 @@
-torch>=2.4
-numpy
-pillow
-onnx
-onnxruntime
+# The versions the published recipe was checked with: export_onnx.py
+# reproducing the original export exactly, and quantize.py matching the
+# release's presets (README.md). Others may work; these are known to.
+# torch from PyPI carries CUDA; for a CPU-only machine,
+# pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+numpy==2.4.6
+pillow==13.0.0
+onnx==1.23.2
+onnxruntime==1.32.0

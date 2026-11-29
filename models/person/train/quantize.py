@@ -18,15 +18,20 @@ import numpy as np
 from onnxruntime.quantization import (quantize_static, CalibrationDataReader,
                                       QuantFormat, QuantType, CalibrationMethod)
 
+import onnx
+
 src, dst, cropdir, n = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
-W, H = 320, 192
+# The size the model was exported at, which the crops must be.
+_dims = [d.dim_value for d in onnx.load(src).graph.input[0].type.tensor_type.shape.dim]
+H, W = _dims[2], _dims[3]
 
 
 def nv21(path):
     b = np.fromfile(path, dtype=np.uint8)
     need = W * H * 3 // 2
-    if b.size < need:
-        return None
+    if b.size != need:
+        sys.exit("quantize: %s is %d bytes, not a %dx%d NV21 crop (%d)"
+                 % (path, b.size, W, H, need))
     y = b[:W * H].reshape(H, W).astype(np.float32)
     vu = b[W * H:need].reshape(H // 2, W // 2, 2).astype(np.float32)
     v = np.repeat(np.repeat(vu[..., 0], 2, 0), 2, 1)[:H, :W]
@@ -51,6 +56,8 @@ class Reader(CalibrationDataReader):
 files = sorted(glob.glob(cropdir + "/*.nv21"))
 random.Random(3).shuffle(files)
 files = files[:n]
+if not files:
+    sys.exit("quantize: no .nv21 crops in %s" % cropdir)
 print("calibrating on %d real crops" % len(files))
 quantize_static(src, dst, Reader(files),
                 quant_format=QuantFormat.QDQ,

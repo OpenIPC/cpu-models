@@ -77,8 +77,11 @@ def main():
     dl = DataLoader(ds, batch_size=a.bs, shuffle=True, num_workers=a.workers,
                     collate_fn=th.collate, pin_memory=True, drop_last=True, persistent_workers=True)
 
-    model = th.Det().to(dev)
     ck = torch.load(a.ckpt, map_location="cpu")
+    # A checkpoint from before the architecture was recorded is the default
+    # one, which is what the shipped model is.
+    arch = {"stem": ck.get("stem", "s4"), "fine": bool(ck.get("fine", False))}
+    model = th.Det(**arch).to(dev)
     model.load_state_dict(ck["model"])
     print("loaded %s" % a.ckpt, flush=True)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
@@ -117,7 +120,7 @@ def main():
               % (ep+1, a.epochs, agg["cls"]/agg["n"], agg["box"]/agg["n"],
                  agg["pos"]/(agg["n"]*a.bs), opt.param_groups[0]["lr"], (time.time()-t0)/60), flush=True)
         os.makedirs(a.out, exist_ok=True)
-        torch.save({"model": model.state_dict(), "wh": [a.w, a.h]}, "%s/final.pt" % a.out)
+        torch.save({"model": model.state_dict(), "wh": [a.w, a.h], **arch}, "%s/final.pt" % a.out)
     print("saved %s/final.pt" % a.out, flush=True)
 
 if __name__ == "__main__":

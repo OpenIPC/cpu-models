@@ -44,6 +44,10 @@ is a crop with nobody in it, and those matter as much as the people (they are
 what keeps it from firing on your scene). A crop is either the raw 320x192
 NV21 a camera dumps, or a JPEG/PNG resized to 320x192.
 
+`person-try -p <height> -d DIR pictures/` writes exactly this from ordinary
+pictures, with the model's own boxes as the first draft: fix the boxes it got
+wrong, add the people it missed, delete the ones that are not people.
+
 Majestic writes the crops it scans with `objectDetect.dump: /tmp/crops`
 (`dumpMinScore` keeps those the model scored at least that much, and a
 thin sample of the rest). Use 0 to collect what the model currently misses.

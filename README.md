@@ -29,7 +29,8 @@ runs on the camera itself) and for x86-64. Its source is `tools/try/`.
 ```sh
 person-try -p 600 pictures/                 # people in every picture, person 600 px tall
 person-try -p 600 -s catchEverything -o out/ shot.jpg   # and draw the boxes into out/
-person-try -p 600 -v shot.jpg               # every crop: its boxes, best score, time
+person-try -p 600 -v shot.jpg               # every crop: its boxes, best box, peak, time
+person-try -p 600 -d crops/ shots/          # every crop as NV21 + index.json, for fine-tuning
 person-try -p 600 -P with_people/ -N empty/ # recall and false alarms at all three presets
 ```
 
@@ -40,11 +41,12 @@ Scores are 0-100 against the thresholds in `person.json` beside the model,
 which it reads. It finds the model as `-m FILE`, else `./person.qnet`, else
 `/usr/share/majestic/person.qnet` (where firmware installs it).
 
-`-P`/`-N` is the quickest way to tune a camera, or to show us where the model
-fails: a folder of shots with someone in them and one without, from your own
-camera, gives the recall and false alarms of each preset and lists the
-pictures each one gets wrong. Those pictures, boxed, are what fine-tuning
-needs (`models/person/train/README.md`).
+A picture's score is its best box. `-P`/`-N` is the quickest way to tune a
+camera, or to show us where the model fails: a folder of shots with someone
+in them and one without, from your own camera, gives the recall and false
+alarms of each preset and lists the pictures each one gets wrong. `-d` writes
+every crop the model saw in the form `finetune.py` reads, with the model's own
+boxes as a first draft of the labels (`models/person/train/README.md`).
 
 A camera only scans where something moved; this scans everywhere, so it finds
 what the camera would when the motion is in the right place, and a little
