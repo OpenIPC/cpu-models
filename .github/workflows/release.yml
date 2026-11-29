@@ -64,6 +64,12 @@ jobs:
             echo "build were checked against the reference bit for bit, input and every"
             echo "logit, on 400 crops, and against each other byte for byte. What it was"
             echo "trained on, and its attribution, are in models/drum/SOURCES.md."
+            echo
+            echo "\`person-try-armv7\` and \`person-try-x86_64\` run the person detector on"
+            echo "your own pictures (on a camera, or on a PC): who it finds, how sure it is,"
+            echo "and with -P/-N the recall and false alarms of each preset on your shots."
+            echo "Both were checked to give the same answers on the same pictures."
           } > notes.md
           gh release create "$TAG" --target "${{ github.sha }}" --title "$TAG" \
-            --notes-file notes.md out/person.qnet out/person.json out/drum.qnet out/SHA256SUMS out/points.md
+            --notes-file notes.md out/person.qnet out/person.json out/drum.qnet \
+            out/person-try-armv7 out/person-try-x86_64 out/SHA256SUMS out/points.md

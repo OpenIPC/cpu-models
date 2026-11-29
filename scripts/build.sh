@@ -14,7 +14,9 @@
 #      on ARMv7 NEON under qemu over crops cut from the same COCO images
 #      (drum_crops.py), check both against the reference bit for bit, input
 #      and logits, and require the two to agree byte for byte
-#   7. SHA256SUMS of everything published
+#   7. person-try (tools/try/) for the host and ARMv7, checked to agree on
+#      the same pictures
+#   8. SHA256SUMS of everything published
 #
 # Needs Python 3.11 with requirements.txt, gcc, gcc-arm-linux-gnueabihf and
 # qemu-user-static.
@@ -62,6 +64,18 @@ cmp "$out/dets.txt" "$out/dets.arm.txt" || { echo "ARM and host detections diffe
 python3 "$src/tools/points.py" "$out/eval/labels.json" "$out/dets.txt" \
 	"$out/person.json" "$out/points.md"
 
+# person-try (tools/try/): the detector on anyone's pictures, static for the
+# host and for ARMv7 so it runs on a camera. The two must say the same thing
+# about the same pictures, box for box and score for score.
+tryflags=("${cflags[@]}" -Wno-unused-function -I"$src/tools/try")
+gcc "${tryflags[@]}" -static -o "$out/person-try-x86_64" "$src/tools/try/person_try.c" "$src/engine/qnet.c" -lm
+"${arm[@]}" -Wno-unused-function -I"$src/tools/try" -o "$out/person-try-armv7" \
+	"$src/tools/try/person_try.c" "$src/engine/qnet.c" -lm
+mapfile -t pics < <(ls "$coco"/val2017/*.jpg | sort | head -20)
+"$out/person-try-x86_64" -m "$out/person.qnet" -p 200 "${pics[@]}" > "$out/try.host.txt"
+qemu-arm-static "$out/person-try-armv7" -m "$out/person.qnet" -p 200 "${pics[@]}" > "$out/try.arm.txt"
+cmp "$out/try.host.txt" "$out/try.arm.txt" || { echo "person-try: ARM and host differ"; exit 1; }
+
 # The drum model: a classifier, so its whole output is checked, every crop.
 python3 "$src/tools/export_qnet.py" "$src/models/drum/model.onnx" "$out/drum.qnet"
 gcc "${cflags[@]}" -o "$out/classify" "$src/tools/meters/classify.c" "$src/engine/qnet.c" -lm
@@ -79,4 +93,4 @@ done
 cmp "$out/drum_crops.host.out" "$out/drum_crops.arm.out" ||
 	{ echo "ARM and host drum outputs differ"; exit 1; }
 
-cd "$out" && sha256sum person.qnet person.json drum.qnet > SHA256SUMS && cat SHA256SUMS
+cd "$out" && sha256sum person.qnet person.json drum.qnet person-try-x86_64 person-try-armv7 > SHA256SUMS && cat SHA256SUMS

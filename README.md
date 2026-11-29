@@ -14,7 +14,41 @@ own crops; while those mined crops were sorted, an Ultralytics YOLO model was
 used to find which ones contained a person.
 
 The camera hands it a crop of the motion region at the scale it was trained
-for, in NV21; it reports people with a score from 0 to 100.
+for, in NV21; it reports people with a score from 0 to 100. The code that
+trained it, and how to fine-tune it on your own camera, are in
+`models/person/train/`.
+
+## Trying it on your own pictures
+
+`person-try` runs `person.qnet` on JPEG, PNG or BMP files the way a camera
+runs it: 320x192 crops sized for a person of a given height, converted to the
+NV21 the camera hands the model, tiled over the whole picture. It prints who
+it found and how sure it was. Each release carries it built for ARMv7 (static,
+runs on the camera itself) and for x86-64. Its source is `tools/try/`.
+
+```sh
+person-try -p 600 pictures/                 # people in every picture, person 600 px tall
+person-try -p 600 -s catchEverything -o out/ shot.jpg   # and draw the boxes into out/
+person-try -p 600 -v shot.jpg               # every crop: its boxes, best score, time
+person-try -p 600 -P with_people/ -N empty/ # recall and false alarms at all three presets
+```
+
+`-p` is how tall a person stands **in these pictures**, in their pixels. On a
+camera that is `objectDetect.personPx`, in the main stream's pixels, so scale
+it when the pictures are smaller (a snapshot is often the substream's size).
+Scores are 0-100 against the thresholds in `person.json` beside the model,
+which it reads. It finds the model as `-m FILE`, else `./person.qnet`, else
+`/usr/share/majestic/person.qnet` (where firmware installs it).
+
+`-P`/`-N` is the quickest way to tune a camera, or to show us where the model
+fails: a folder of shots with someone in them and one without, from your own
+camera, gives the recall and false alarms of each preset and lists the
+pictures each one gets wrong. Those pictures, boxed, are what fine-tuning
+needs (`models/person/train/README.md`).
+
+A camera only scans where something moved; this scans everywhere, so it finds
+what the camera would when the motion is in the right place, and a little
+more.
 
 ## Releases
 
@@ -37,6 +71,7 @@ with a new tag), never by hand. A release carries:
   out. Its host and ARMv7 NEON engines are checked against the reference bit
   for bit, input and every logit, on 400 crops cut from the same COCO images
   (`tools/meters/drum_crops.py`), and against each other byte for byte;
+- `person-try-armv7` and `person-try-x86_64`: the tool above, static;
 - `points.md`: what each preset achieves; and `SHA256SUMS`.
 
 ## Building
