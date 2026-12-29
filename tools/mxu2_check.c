@@ -6,7 +6,11 @@
  *   ./mxu2-check person.qnet [crop.nv21 ...]
  *
  * Noise is fed besides the crops given: it drives the sums further than a
- * picture does. The engine is included, not linked, to reach its layers. */
+ * picture does. The engine is included, not linked, to reach its layers.
+ *
+ * Exits 0 when the two agree, 1 when a value differs, 2 when it could not run,
+ * and 3 when MXU2 is not in use: plain C agrees with itself and proves nothing,
+ * though its time is still printed. */
 #include "qnet.c"
 
 #include <time.h>
@@ -36,11 +40,15 @@ int main(int argc, char **argv) {
     const int w = v->in_w, h = v->in_h;
     const size_t size = (size_t)w * h * 3 / 2;
     uint8_t *f = malloc(size);
+    if (!f) {
+        fprintf(stderr, "out of memory\n");
+        return 2;
+    }
     static QBox bc[BOXES], bv[BOXES];
     double tc = 0, tv = 0;
     long values = 0, bad = 0;
     int runs = 0;
-    for (int i = 0; f && i < argc - 2 + NOISE; i++) {
+    for (int i = 0; i < argc - 2 + NOISE; i++) {
         if (i < argc - 2) {
             FILE *in = fopen(argv[i + 2], "rb");
             const bool ok = in && fread(f, 1, size, in) == size;
@@ -73,9 +81,12 @@ int main(int argc, char **argv) {
         }
     }
     printf("%d crops, %ld values: %ld differ\n", runs, values, bad);
-    printf("plain C %.1f ms a crop, with MXU2 %.1f ms\n", tc / runs, tv / runs);
+    if (on)
+        printf("plain C %.1f ms a crop, with MXU2 %.1f ms\n", tc / runs, tv / runs);
+    else
+        printf("plain C %.1f ms a crop; the MXU2 kernels were not checked\n", tc / runs);
     free(f);
     qnet_close(c);
     qnet_close(v);
-    return bad != 0;
+    return bad ? 1 : on ? 0 : 3;
 }
