@@ -133,14 +133,18 @@ static const char *mx_unsafe(void) {
     const int fd = open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
     if (fd < 0)
         return "/dev/mem cannot be opened";
-    const char *why = NULL;
-    if (!mx_peek(fd, at + PRID, &prid) || !mx_peek(fd, at + ASES, &ases) ||
-        !mx_peek(fd, VERDICT, &verdict))
-        why = "/dev/mem cannot be mapped";
+    /* In this order: the register is read only on a CPU known to have the unit. */
+    const char *const unmapped = "/dev/mem cannot be mapped", *why = NULL;
+    if (!mx_peek(fd, at + PRID, &prid))
+        why = unmapped;
     else if (prid != xburst1)
         why = "the kernel's record is not of an XBurst1 CPU";
+    else if (!mx_peek(fd, at + ASES, &ases))
+        why = unmapped;
     else if (!(ases & has_mxu2))
         why = "the CPU has no MXU2 unit";
+    else if (!mx_peek(fd, VERDICT, &verdict))
+        why = unmapped;
     else if (verdict != allowed)
         why = "the kernel does not let this chip use its MXU2 unit";
     close(fd);
