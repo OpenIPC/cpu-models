@@ -326,6 +326,7 @@ static bool parse(QNet *n, Rd *r) {
 
 #ifdef QNET_MXU2
 static bool mx_present(void);
+static const char *mx_missing(void);
 static bool mx_prepare(Op *o);
 static void mx_free(Op *o);
 #endif
@@ -365,6 +366,16 @@ static bool prepare(Op *o) {
         o->nshift[c] = -(int64_t)(31 - o->ms[2 * c + 1]);
     }
     return true;
+}
+
+const char *qnet_why_plain_c(void) {
+#if defined(QNET_NEON)
+    return NULL;
+#elif defined(QNET_MXU2)
+    return mx_missing();
+#else
+    return "this build has no vector kernels";
+#endif
 }
 
 QNet *qnet_open(const char *path) {

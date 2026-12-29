@@ -108,15 +108,16 @@ static bool mx_peek(int fd, uint32_t at, uint32_t *v) {
  * are read first: what the CPU said it has at boot (cpu_data[0].ases), with the
  * processor id beside it to show that the words are what they are taken for,
  * and the verdict Ingenic's MXU2 code leaves in a register, 0x101 for a chip
- * it lets use the unit. Anything unread or unexpected means plain C. */
-static bool mx_safe(void) {
+ * it lets use the unit. Anything unread or unexpected means plain C, and is
+ * what this returns; NULL when it is safe. */
+static const char *mx_unsafe(void) {
     enum { ASES = 12, PRID = 16, VERDICT = 0x10000034 };
     const uint32_t has_mxu2 = 0x40000000, xburst1 = 0x00d00100, allowed = 0x101;
     uint32_t at = 0, ases, prid, verdict;
     char line[256];
     FILE *f = fopen("/proc/kallsyms", "re");
     if (!f)
-        return false;
+        return "/proc/kallsyms cannot be read";
     while (!at && fgets(line, sizeof(line), f)) {
         unsigned long a;
         char name[16];
@@ -124,18 +125,30 @@ static bool mx_safe(void) {
             at = (uint32_t)a;
     }
     fclose(f);
-    /* Directly mapped memory, below the registers. */
+    /* Directly mapped memory, below the registers. Not there in a kernel
+     * without CONFIG_KALLSYMS_ALL; 0 to anyone but root. */
     if (at < 0x80000000u || at >= 0x90000000u - PRID - 4)
-        return false;
+        return "/proc/kallsyms does not say where the kernel keeps cpu_data";
     at -= 0x80000000u;
     const int fd = open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
     if (fd < 0)
-        return false;
-    const bool ok = mx_peek(fd, at + PRID, &prid) && prid == xburst1 &&
-                    mx_peek(fd, at + ASES, &ases) && (ases & has_mxu2) &&
-                    mx_peek(fd, VERDICT, &verdict) && verdict == allowed;
+        return "/dev/mem cannot be opened";
+    /* In this order: the register is read only on a CPU known to have the unit. */
+    const char *const unmapped = "/dev/mem cannot be mapped", *why = NULL;
+    if (!mx_peek(fd, at + PRID, &prid))
+        why = unmapped;
+    else if (prid != xburst1)
+        why = "the kernel's record is not of an XBurst1 CPU";
+    else if (!mx_peek(fd, at + ASES, &ases))
+        why = unmapped;
+    else if (!(ases & has_mxu2))
+        why = "the CPU has no MXU2 unit";
+    else if (!mx_peek(fd, VERDICT, &verdict))
+        why = unmapped;
+    else if (verdict != allowed)
+        why = "the kernel does not let this chip use its MXU2 unit";
     close(fd);
-    return ok;
+    return why;
 }
 
 /* Runs in a child, should the kernel refuse with SIGILL after all. The sum and
@@ -159,20 +172,32 @@ static int mx_try(void) {
     return d[0] != -2 || d[1] != 4;
 }
 
-static bool mx_present(void) {
-    static int known; /* 1 yes, -1 no */
-    if (!known) {
-        int st = 1;
-        const pid_t pid = mx_safe() ? fork() : -1;
-        if (pid == 0) {
-            signal(SIGILL, SIG_DFL);
-            _exit(mx_try());
+/* Why the unit is not used, asked once; NULL when it is. */
+static const char *mx_missing(void) {
+    static bool asked;
+    static const char *why;
+    if (!asked) {
+        why = mx_unsafe();
+        if (!why) {
+            int st = 1;
+            const pid_t pid = fork();
+            if (pid == 0) {
+                signal(SIGILL, SIG_DFL);
+                _exit(mx_try());
+            }
+            if (pid < 0)
+                why = "no process could be started to try the MXU2 unit";
+            else if (waitpid(pid, &st, 0) != pid)
+                why = "the process that tried the MXU2 unit was lost";
+            else if (!WIFEXITED(st) || WEXITSTATUS(st) != 0)
+                why = "the MXU2 unit failed its trial";
         }
-        known = pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) &&
-                        WEXITSTATUS(st) == 0 ? 1 : -1;
+        asked = true;
     }
-    return known > 0;
+    return why;
 }
+
+static bool mx_present(void) { return !mx_missing(); }
 
 static void *mx_alloc(size_t bytes) {
     return aligned_alloc(32, (bytes + 31) & ~(size_t)31);

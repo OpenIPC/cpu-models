@@ -34,8 +34,9 @@ int main(int argc, char **argv) {
         mx_free(&c->op[j]);
         c->op[j].mx = NULL;
     }
+    const char *why = qnet_why_plain_c();
     printf("MXU2 (SIMD128): %s, %d of %d layers use it\n",
-        mx_present() ? "in use" : "not usable here", on, v->n_ops);
+        why ? why : "in use", on, v->n_ops);
 
     const int w = v->in_w, h = v->in_h;
     const size_t size = (size_t)w * h * 3 / 2;
