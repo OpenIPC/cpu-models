@@ -19,6 +19,11 @@ typedef struct {
     int score; /* 0..100 */
 } QBox;
 
+/* NULL when the engine's vector kernels are used on this chip; otherwise why
+ * not, in words. Plain C computes the same several times slower. On Ingenic
+ * the chip and its kernel are asked, once. */
+const char *qnet_why_plain_c(void);
+
 QNet *qnet_open(const char *path);
 void qnet_close(QNet *n);
 int qnet_width(const QNet *n);
