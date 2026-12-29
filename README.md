@@ -104,6 +104,18 @@ A build of one commit is byte-identical anywhere.
 `engine/` is the engine majestic carries; a change to it lands here and there
 together.
 
+### Ingenic T31
+
+On a T31N the engine uses the chip's 128-bit SIMD unit (MXU2,
+`engine/qnet_mxu2.h`): 25 ms a crop on a 1.4 GHz T31N, against 177 ms in plain
+C. It asks at run time, so one build serves every T31, and runs plain C where
+the unit is missing or the kernel keeps it off (a T31L). Asking reads the
+kernel's records through `/proc/kallsyms` and `/dev/mem`, so it needs root;
+without it, plain C runs.
+
+The release build does not cover this path. `tools/mxu2_check.c` does, on the
+camera: every value of every layer against plain C, and both times.
+
 ## License
 
 MIT.

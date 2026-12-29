@@ -11,6 +11,13 @@
 #define QNET_NEON 1
 #endif
 
+/* Little-endian MIPS32r2 is Ingenic here; whether the chip has the unit is
+ * asked at run time (qnet_mxu2.h). QNET_NO_MXU2 leaves it out. */
+#if defined(__MIPSEL__) && defined(__mips_isa_rev) && __mips_isa_rev >= 2 && \
+    !defined(QNET_NO_MXU2)
+#define QNET_MXU2 1
+#endif
+
 #define QNET_MAGIC "MAJQNET1"
 #define QNET_FORMAT 1
 #define MAX_TENSORS 64
@@ -58,6 +65,7 @@ typedef struct {
     int32_t *mult;
     int64_t *nshift;
     int kpad;              /* kxk: k*k*cin rounded up to 8, the im2col row */
+    struct MxConv *mx;     /* the MXU2 kernels' layout; NULL: not done there */
     /* add */
     int32_t zp_a, zp_b, zp_o, m_a, s_a, m_b, s_b, m_o, s_o;
 } Op;
@@ -76,7 +84,7 @@ struct QNet {
     struct { int stride, cls, reg; } lv[MAX_LEVELS];
     int out[MAX_OUTPUTS];  /* classifier: its float outputs */
     int32_t *acc;
-    int16_t *col;          /* im2col rows for the NEON kxk */
+    int16_t *col;          /* im2col rows for the vector kxk, and MXU2's 1x1 */
 };
 
 /* ---- arithmetic ---------------------------------------------------------- */
@@ -316,6 +324,12 @@ static bool parse(QNet *n, Rd *r) {
     return !r->bad && n->t[0].h == n->in_h && n->t[0].w == n->in_w && n->t[0].c == 3;
 }
 
+#ifdef QNET_MXU2
+static bool mx_present(void);
+static bool mx_prepare(Op *o);
+static void mx_free(Op *o);
+#endif
+
 /* Widened, channel-innermost weights and vector requantization constants
  * for a convolution's NEON kernel. Harmless without NEON. */
 static bool prepare(Op *o) {
@@ -374,7 +388,8 @@ QNet *qnet_open(const char *path) {
                 if (n->t[i].kind == T_FLOAT)
                     ok = (n->t[i].f = malloc(e * sizeof(float))) != NULL;
                 else
-                    ok = (n->t[i].q = calloc(e, 1)) != NULL;
+                    /* 16 over: a vector load may start on the last 8. */
+                    ok = (n->t[i].q = calloc(e + 16, 1)) != NULL;
             }
             int max_c = 0;
             for (int j = 0; j < n->n_ops; j++)
@@ -399,6 +414,11 @@ QNet *qnet_open(const char *path) {
             size_t col = 0;
             for (int j = 0; ok && j < n->n_ops; j++) {
                 ok = prepare(&n->op[j]);
+#ifdef QNET_MXU2
+                ok = ok && (!mx_present() || mx_prepare(&n->op[j]));
+                if (ok && n->op[j].mx && !n->op[j].dw && 4 * (size_t)n->op[j].kpad > col)
+                    col = 4 * (size_t)n->op[j].kpad;
+#endif
                 const Op *o = &n->op[j];
                 if (ok && o->type == OP_CONV && !o->dw && o->k > 1) {
                     const Tensor *to = &n->t[o->out];
@@ -430,6 +450,9 @@ void qnet_close(QNet *n) {
         free(n->op[j].w16);
         free(n->op[j].mult);
         free(n->op[j].nshift);
+#ifdef QNET_MXU2
+        mx_free(&n->op[j]);
+#endif
     }
     free(n->acc);
     free(n->col);
@@ -469,6 +492,45 @@ static inline int32_t dot_i8(const int8_t *a, const int8_t *w, int n) {
         s += a[i] * w[i];
     return s;
 }
+
+#if defined(QNET_NEON) || defined(QNET_MXU2)
+/* A kxk's inputs for output row oy: each output pixel's k*k*cin, zero point
+ * taken out, padding as 0, rows padded to kpad. */
+static void im2col_row(const Op *o, const Tensor *ti, int out_w, int oy, int16_t *r) {
+    const int k = o->k, st = o->stride, pad = o->pad, cin = o->cin, K = o->kpad;
+    for (int ox = 0; ox < out_w; ox++, r += K) {
+        int16_t *q = r;
+        for (int ky = 0; ky < k; ky++) {
+            const int iy = oy * st + ky - pad, x0 = ox * st - pad;
+            if (iy >= 0 && iy < ti->h && x0 >= 0 && x0 + k <= ti->w) {
+                /* All of the row's taps in the picture: one run. */
+                const int8_t *ip = ti->q + ((size_t)iy * ti->w + x0) * cin;
+                for (int i = 0; i < k * cin; i++)
+                    q[i] = (int16_t)(ip[i] - o->in_zp);
+                q += k * cin;
+                continue;
+            }
+            for (int kx = 0; kx < k; kx++) {
+                const int ix = x0 + kx;
+                if (iy < 0 || iy >= ti->h || ix < 0 || ix >= ti->w) {
+                    for (int i = 0; i < cin; i++)
+                        *q++ = 0;
+                    continue;
+                }
+                const int8_t *ip = ti->q + ((size_t)iy * ti->w + ix) * cin;
+                for (int i = 0; i < cin; i++)
+                    *q++ = (int16_t)(ip[i] - o->in_zp);
+            }
+        }
+        for (; q < r + K; q++)
+            *q = 0;
+    }
+}
+#endif
+
+#ifdef QNET_MXU2
+#include "qnet_mxu2.h"
+#endif
 
 #ifdef QNET_NEON
 /* Eight channels' accumulators to int8: acc * mult rounded once by the
@@ -560,34 +622,13 @@ static void conv1x1_neon(const Op *o, const Tensor *ti, Tensor *to) {
     gemm_int8_t(o, ti->q, o->cin, o->bias_folded, to->q, to->h * to->w);
 }
 
-/* kxk (the stem) as im2col and the same multiply: each output pixel's k*k*cin
- * inputs, zero point taken out, padding as 0, rows padded to a multiple of 8. */
+/* kxk (the stem) as im2col and the same multiply, one output row at a time,
+ * so the rows stay in L1 between being written and being read: the first
+ * layer's whole im2col is a megabyte. */
 static void conv_kxk_neon(const Op *o, const Tensor *ti, Tensor *to, int16_t *col) {
-    const int k = o->k, st = o->stride, pad = o->pad, cin = o->cin, K = o->kpad;
-    /* One output row at a time, so the rows stay in L1 between being written
-     * and being read: the first layer's whole im2col is a megabyte. */
     for (int oy = 0; oy < to->h; oy++) {
-        int16_t *r = col;
-        for (int ox = 0; ox < to->w; ox++, r += K) {
-            int16_t *q = r;
-            for (int ky = 0; ky < k; ky++) {
-                const int iy = oy * st + ky - pad;
-                for (int kx = 0; kx < k; kx++) {
-                    const int ix = ox * st + kx - pad;
-                    if (iy < 0 || iy >= ti->h || ix < 0 || ix >= ti->w) {
-                        for (int i = 0; i < cin; i++)
-                            *q++ = 0;
-                        continue;
-                    }
-                    const int8_t *ip = ti->q + ((size_t)iy * ti->w + ix) * cin;
-                    for (int i = 0; i < cin; i++)
-                        *q++ = (int16_t)(ip[i] - o->in_zp);
-                }
-            }
-            for (; q < r + K; q++)
-                *q = 0;
-        }
-        gemm_int16_t(o, col, K, o->bias, to->q + (size_t)oy * to->w * o->cout, to->w);
+        im2col_row(o, ti, to->w, oy, col);
+        gemm_int16_t(o, col, o->kpad, o->bias, to->q + (size_t)oy * to->w * o->cout, to->w);
     }
 }
 
@@ -767,6 +808,10 @@ static void add(const Op *o, const Tensor *a, const Tensor *b, Tensor *to) {
     }
 #undef ADD_RQ
 #endif
+#ifdef QNET_MXU2
+    if (o->mx)
+        i = mx_add(o, a->q, b->q, to->q, e);
+#endif
     for (; i < e; i++) {
         const int32_t ra = requant(((int32_t)a->q[i] - o->zp_a) * (1 << 20), o->m_a, o->s_a);
         const int32_t rb = requant(((int32_t)b->q[i] - o->zp_b) * (1 << 20), o->m_b, o->s_b);
@@ -810,6 +855,16 @@ static void run_ops(QNet *n) {
                     conv1x1_neon(o, ti, to);
                 else
                     conv_kxk_neon(o, ti, to, n->col);
+            } else
+#endif
+#ifdef QNET_MXU2
+            if (o->mx) {
+                if (o->dw)
+                    mx_depthwise(o, ti, to);
+                else if (o->k == 1)
+                    mx_conv1x1(o, ti, to, n->col);
+                else
+                    mx_conv_kxk(o, ti, to, n->col);
             } else
 #endif
             if (o->dw)
