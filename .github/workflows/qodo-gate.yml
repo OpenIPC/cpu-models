@@ -88,7 +88,8 @@ jobs:
     if: >-
       github.event_name != 'issue_comment' ||
       (github.event.issue.pull_request &&
-       github.event.comment.user.login == 'qodo-free-for-open-source-projects[bot]' &&
+       (github.event.comment.user.login == 'qodo-free-for-open-source-projects[bot]' ||
+        github.event.comment.user.login == 'qodo-code-review[bot]') &&
        github.event.comment.user.type == 'Bot' &&
        contains(github.event.comment.body, 'Code Review by Qodo'))
     steps:
@@ -102,7 +103,13 @@ jobs:
           REPO_NAME: ${{ github.event.repository.name }}
         run: |
           set -euo pipefail
+          # Qodo answers under two GitHub App logins: the free-for-open-source
+          # app and qodo-code-review. A review from either is a review: #6 was
+          # reviewed by the second, and a gate that knew only the first kept
+          # saying "Qodo has not posted its review yet".
           BOT='qodo-free-for-open-source-projects'
+          BOT2='qodo-code-review'
+          IS_BOT=".user.type == \"Bot\" and (.user.login == \"${BOT}[bot]\" or .user.login == \"${BOT2}[bot]\")"
 
           json=$(gh api graphql \
             -F owner="$REPO_OWNER" -F name="$REPO_NAME" -F pr="$PR" \
@@ -142,11 +149,11 @@ jobs:
           # first. --paginate applies --jq per page, so emit ids and count
           # lines. REST spells the bot login with a [bot] suffix, unlike
           # GraphQL. Matched exactly, and on the account type: a prefix match
-          # would let any account named qodo-free-for-open-source-projects...
+          # would let any account whose name starts with one of the bot's
           # pass the gate.
           reviewed=$(gh api "repos/$REPO_OWNER/$REPO_NAME/pulls/$PR/reviews" \
             --paginate --jq ".[]
-              | select(.user.login == \"$BOT[bot]\" and .user.type == \"Bot\")
+              | select($IS_BOT)
               | .id" | wc -l)
 
           # Match the review header specifically, NOT merely "a comment by the
@@ -157,7 +164,7 @@ jobs:
           # the agent never actually reviewed.
           commented=$(gh api "repos/$REPO_OWNER/$REPO_NAME/issues/$PR/comments" \
             --paginate --jq ".[]
-              | select(.user.login == \"$BOT[bot]\" and .user.type == \"Bot\")
+              | select($IS_BOT)
               | select(.body | test(\"Code Review by Qodo\"; \"i\"))
               | .id" | wc -l)
 
