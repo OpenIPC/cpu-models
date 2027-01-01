@@ -16,7 +16,9 @@
 #      and logits, and require the two to agree byte for byte
 #   7. person-try (tools/try/) for the host and ARMv7, checked to agree on
 #      the same pictures, and its model input against tools/crops.py's
-#   8. SHA256SUMS of everything published
+#   8. person-bench (tools/bench/): the detector's speed on a camera, with the
+#      model inside; both builds must compute the results it checks itself by
+#   9. SHA256SUMS of everything published
 #
 # Needs Python 3.11 with requirements.txt, gcc, gcc-arm-linux-gnueabihf and
 # qemu-user-static.
@@ -90,6 +92,14 @@ for p in 200 60 0; do
 	python3 "$src/tools/try/check_input.py" "$out/try_dump" 1
 done
 
+# person-bench: one file to run on a camera. It fails by itself when its
+# results are not the reference ones, which change with the model.
+bench=(-D_FILE_OFFSET_BITS=64 -DMODEL="\"$out/person.qnet\"" "$src/tools/bench/person_bench.c" "$src/engine/qnet.c" -lm)
+gcc "${cflags[@]}" -o "$out/person-bench" "${bench[@]}"
+"${arm[@]}" -s -o "$out/person-bench-armv7" "${bench[@]}"
+"$out/person-bench" 1
+qemu-arm-static "$out/person-bench-armv7" 1
+
 # The drum model: a classifier, so its whole output is checked, every crop.
 python3 "$src/tools/export_qnet.py" "$src/models/drum/model.onnx" "$out/drum.qnet"
 gcc "${cflags[@]}" -o "$out/classify" "$src/tools/meters/classify.c" "$src/engine/qnet.c" -lm
@@ -107,4 +117,4 @@ done
 cmp "$out/drum_crops.host.out" "$out/drum_crops.arm.out" ||
 	{ echo "ARM and host drum outputs differ"; exit 1; }
 
-cd "$out" && sha256sum person.qnet person.json drum.qnet person-try-x86_64 person-try-armv7 > SHA256SUMS && cat SHA256SUMS
+cd "$out" && sha256sum person.qnet person.json drum.qnet person-try-x86_64 person-try-armv7 person-bench-armv7 > SHA256SUMS && cat SHA256SUMS

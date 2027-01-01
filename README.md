@@ -52,6 +52,26 @@ A camera only scans where something moved; this scans everywhere, so it finds
 what the camera would when the motion is in the right place, and a little
 more.
 
+## How fast is it on your camera?
+
+`person-bench-armv7` is one static file with the model inside. Copy it to the
+camera's `/tmp` and run it; it takes about 15 seconds and changes nothing:
+
+```sh
+./person-bench-armv7
+```
+
+It prints how busy the CPU was before the test, its real clock, and the time a
+crop takes, after checking that the results are the reference ones. Compare the
+"cpu" time; "wall" also counts what else the camera was doing. A camera runs
+one or more crops each time something moves. Measured with the streamer running:
+
+| | CPU | one crop, cpu |
+|---|---|---|
+| Hi3516EV300 | Cortex-A7, 880 MHz | 38.8 ms |
+| MSC316DM | Cortex-A7, 793 MHz | 43.4 ms |
+| XM550 | Cortex-A5 x2, 600 MHz (one used) | 64.7 ms |
+
 ## Releases
 
 Published only by the `release` workflow (Actions -> release -> Run workflow,
@@ -73,6 +93,7 @@ with a new tag), never by hand. A release carries:
   out. Its host and ARMv7 NEON engines are checked against the reference bit
   for bit, input and every logit, on 400 crops cut from the same COCO images
   (`tools/meters/drum_crops.py`), and against each other byte for byte;
+- `person-bench-armv7`: the speed test above;
 - `person-try-armv7` and `person-try-x86_64`: the tool above, static;
 - `points.md`: what each preset achieves; and `SHA256SUMS`.
 
