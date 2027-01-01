@@ -61,7 +61,7 @@ camera's `/tmp` and run it; it takes about 15 seconds and changes nothing:
 ./person-bench-armv7
 ```
 
-It prints how busy the CPU was before the test, its real clock, and the time a
+It prints how busy the CPU was before the test, its clock to within a few percent, and the time a
 crop takes, after checking that the results are the reference ones. Compare the
 "cpu" time; "wall" also counts what else the camera was doing. A camera runs
 one or more crops each time something moves. Measured with the streamer running:

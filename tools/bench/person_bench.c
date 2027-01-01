@@ -7,8 +7,9 @@
  *   - the clock the CPU really runs at
  *   - the detector, for `seconds` (10), on the engine cameras use
  * and says whether the results are the reference ones, bit for bit: a time
- * taken on a wrong answer means nothing. What a crop costs does not depend on
- * what is in it, so the input is generated, not a picture.
+ * taken on a wrong answer means nothing. The network costs the same whatever is
+ * in a crop, and only sorting its boxes does not, so the input is generated,
+ * not a picture.
  *
  * Two times are given for a crop. "cpu" is the processor time it used, and is
  * the one to compare between cameras; "wall" is how long it took with
@@ -100,7 +101,8 @@ static int cpu_ticks(unsigned long long *busy, unsigned long long *total) {
     return n >= 5;
 }
 
-/* Instructions that wait for each other take a cycle each. */
+/* Instructions that wait for each other take a cycle each. An estimate: it read
+ * 880 for a 900 MHz Cortex-A7 and 598 for a 600 MHz Cortex-A5. */
 static double clock_mhz(void) {
 #if defined(__arm__)
     double best = 0;
@@ -162,7 +164,7 @@ int main(int argc, char **argv) {
             sysconf(_SC_NPROCESSORS_ONLN));
     const double mhz = clock_mhz();
     if (mhz > 0)
-        printf("cpu clock, measured         %.0f MHz\n", mhz);
+        printf("cpu clock, about            %.0f MHz\n", mhz);
 
     QNet *n = load();
     const int w = n ? qnet_width(n) : 0, h = n ? qnet_height(n) : 0;
