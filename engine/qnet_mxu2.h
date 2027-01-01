@@ -1,7 +1,7 @@
 /* The convolutions on Ingenic's MXU2, the 128-bit SIMD unit ("SIMD128") of
  * the XBurst1 T-series. Ingenic lists it for the T31N, T31X, T31A, T31ZL and
- * T31ZX; the T31L has the unit too, but the kernel keeps it off there. One
- * firmware serves them all, so it is asked for at run time.
+ * T31ZX; the T31L has the unit too, and its kernel decides whether programs get
+ * it. One firmware serves them all, so it is asked for at run time.
  * Included by qnet.c only.
  *
  * Instructions are spelled as .word: only Ingenic's own GCC 5 knows their
@@ -104,16 +104,17 @@ static bool mx_peek(int fd, uint32_t at, uint32_t *v) {
 
 /* Whether trying an instruction is safe, found without running one. On a T23N,
  * which has no unit, a kernel without OpenIPC/linux#933 does not send SIGILL:
- * it oopses without end and the camera reboots. So the kernel's own records
- * are read first: what the CPU said it has at boot (cpu_data[0].ases), with the
- * processor id beside it to show that the words are what they are taken for,
- * and the verdict Ingenic's MXU2 code leaves in a register, 0x101 for a chip
- * it lets use the unit. Anything unread or unexpected means plain C, and is
- * what this returns; NULL when it is safe. */
+ * it oopses without end and the camera reboots. So the kernel's own record is
+ * read first: what the CPU said it has at boot (cpu_data[0].ases), with the
+ * processor id beside it to show that the words are what they are taken for.
+ * Anything unread or unexpected means plain C, and is what this returns; NULL
+ * when it is safe. The grade in CPPSR (0x10000034) is not asked: a T31L reads
+ * 0x110 there both on a kernel that refuses it the unit, with a SIGILL that
+ * mx_try() finds, and on one that does not (OpenIPC/linux#988). */
 static const char *mx_unsafe(void) {
-    enum { ASES = 12, PRID = 16, VERDICT = 0x10000034 };
-    const uint32_t has_mxu2 = 0x40000000, xburst1 = 0x00d00100, allowed = 0x101;
-    uint32_t at = 0, ases, prid, verdict;
+    enum { ASES = 12, PRID = 16 };
+    const uint32_t has_mxu2 = 0x40000000, xburst1 = 0x00d00100;
+    uint32_t at = 0, ases, prid;
     char line[256];
     FILE *f = fopen("/proc/kallsyms", "re");
     if (!f)
@@ -133,7 +134,6 @@ static const char *mx_unsafe(void) {
     const int fd = open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC);
     if (fd < 0)
         return "/dev/mem cannot be opened";
-    /* In this order: the register is read only on a CPU known to have the unit. */
     const char *const unmapped = "/dev/mem cannot be mapped", *why = NULL;
     if (!mx_peek(fd, at + PRID, &prid))
         why = unmapped;
@@ -143,15 +143,11 @@ static const char *mx_unsafe(void) {
         why = unmapped;
     else if (!(ases & has_mxu2))
         why = "the CPU has no MXU2 unit";
-    else if (!mx_peek(fd, VERDICT, &verdict))
-        why = unmapped;
-    else if (verdict != allowed)
-        why = "the kernel does not let this chip use its MXU2 unit";
     close(fd);
     return why;
 }
 
-/* Runs in a child, should the kernel refuse with SIGILL after all. The sum and
+/* Runs in a child: a kernel that refuses the unit does it with SIGILL. The sum and
  * the rounding are checked too, so a core that decodes these words as
  * something else is not taken for one that has it. */
 static int mx_try(void) {
@@ -189,6 +185,8 @@ static const char *mx_missing(void) {
                 why = "no process could be started to try the MXU2 unit";
             else if (waitpid(pid, &st, 0) != pid)
                 why = "the process that tried the MXU2 unit was lost";
+            else if (WIFSIGNALED(st) && WTERMSIG(st) == SIGILL)
+                why = "the kernel does not let this chip use its MXU2 unit";
             else if (!WIFEXITED(st) || WEXITSTATUS(st) != 0)
                 why = "the MXU2 unit failed its trial";
         }
