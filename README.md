@@ -108,10 +108,11 @@ together.
 
 On a T31N the engine uses the chip's 128-bit SIMD unit (MXU2,
 `engine/qnet_mxu2.h`): 25 ms a crop on a 1.4 GHz T31N, against 177 ms in plain
-C. It asks at run time, so one build serves every T31, and runs plain C where
-the unit is missing or the kernel keeps it off (a T31L). Asking reads the
-kernel's records through `/proc/kallsyms` and `/dev/mem`, so it needs root;
-without it, plain C runs.
+C. A T31L has the unit too: 40 ms against 282 at 1 GHz, on a kernel that lets
+programs use it there (OpenIPC/linux#988). The engine asks at run time, so one
+build serves every T31, and runs plain C where the unit is missing or the
+kernel refuses it. Asking reads the kernel's records through `/proc/kallsyms`
+and `/dev/mem`, so it needs root; without it, plain C runs.
 
 The release build does not cover this path. `tools/mxu2_check.c` does, on the
 camera: every value of every layer against plain C, and both times.
