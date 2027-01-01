@@ -69,7 +69,10 @@ jobs:
             echo "your own pictures (on a camera, or on a PC): who it finds, how sure it is,"
             echo "and with -P/-N the recall and false alarms of each preset on your shots."
             echo "Both were checked to give the same answers on the same pictures."
+            echo
+            echo "\`person-bench-armv7\` says how fast a camera's CPU runs the person"
+            echo "detector. One file, nothing else needed: copy it to /tmp and run it."
           } > notes.md
           gh release create "$TAG" --target "${{ github.sha }}" --title "$TAG" \
             --notes-file notes.md out/person.qnet out/person.json out/drum.qnet \
-            out/person-try-armv7 out/person-try-x86_64 out/SHA256SUMS out/points.md
+            out/person-try-armv7 out/person-try-x86_64 out/person-bench-armv7 out/SHA256SUMS out/points.md
